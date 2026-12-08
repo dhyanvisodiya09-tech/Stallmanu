@@ -5,150 +5,213 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stallmanu</title>
+
 <style>
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: #252525;
-    color: white;
-    font-family: Arial, sans-serif;
-  }
-  header {
-    padding: 14px;
-    text-align: center;
-    background: #171717;
-  }
-  nav {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 18px;
-    padding: 12px;
-    background: #333;
-  }
-  button {
-    padding: 9px 14px;
-    border: 0;
-    border-radius: 6px;
-    background: #555;
-    color: white;
-    font-size: 16px;
-  }
-  #pages { font-size: 14px; }
-  main {
-    padding: 12px;
-    display: flex;
-    justify-content: center;
-  }
-  canvas {
-    max-width: 100%;
-    height: auto;
-    background: white;
-  }
-  #status {
-    text-align: center;
-    padding: 20px;
-  }
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: #252525;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+
+header {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #171717;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+
+nav {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px;
+  background: #333;
+}
+
+button {
+  border: 0;
+  border-radius: 7px;
+  padding: 10px 15px;
+  background: #555;
+  color: white;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.4;
+}
+
+#pages {
+  min-width: 65px;
+  text-align: center;
+  font-size: 14px;
+}
+
+#status {
+  text-align: center;
+  padding: 20px;
+  color: #ddd;
+}
+
+#viewer {
+  padding: 16px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  background: white;
+  box-shadow: 0 3px 15px #0008;
+}
+
 </style>
 </head>
+
 <body>
 
-<header>Stallmanu</header>
+<header>STALLMANU</header>
 
 <nav>
-  <button id="prev">←</button>
+  <button id="prev" disabled>←</button>
   <span id="pages">Loading...</span>
-  <button id="next">→</button>
-  <button id="zoomOut">−</button>
-  <button id="zoomIn">+</button>
+  <button id="next" disabled>→</button>
+  <button id="zoomOut" disabled>−</button>
+  <button id="zoomIn" disabled>+</button>
 </nav>
-
-<main>
-  <canvas id="pdf"></canvas>
-</main>
 
 <div id="status">Loading your document...</div>
 
+<main id="viewer"></main>
+
 <script type="module">
+
 import {
   getDocument,
   GlobalWorkerOptions
-} from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.mjs';
+} from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.mjs';
 
 GlobalWorkerOptions.workerSrc =
-  'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.mjs';
+  'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.mjs';
 
-const url = './7c329d98-39ee-4641-a242-e0a1ebd802d9.pdf';
+const pdfURL = new URL(
+  '7c329d98-39ee-4641-a242-e0a1ebd802d9.pdf',
+  window.location.href
+).href;
 
-let pdf;
+const status = document.getElementById('status');
+const viewer = document.getElementById('viewer');
+const pages = document.getElementById('pages');
+
+const prev = document.getElementById('prev');
+const next = document.getElementById('next');
+const zoomIn = document.getElementById('zoomIn');
+const zoomOut = document.getElementById('zoomOut');
+
+let pdf = null;
 let pageNumber = 1;
 let zoom = 1;
-
-const canvas = document.getElementById('pdf');
-const ctx = canvas.getContext('2d');
-const status = document.getElementById('status');
+let rendering = false;
 
 async function renderPage() {
-  const page = await pdf.getPage(pageNumber);
-  const base = page.getViewport({ scale: 1 });
 
-  const width = Math.min(
-    window.innerWidth - 24,
-    1000
-  );
+  if (!pdf || rendering) return;
 
-  const scale = (width / base.width) * zoom;
-  const viewport = page.getViewport({ scale });
-  const dpr = window.devicePixelRatio || 1;
+  rendering = true;
+  status.textContent = 'Rendering page...';
 
-  canvas.width = viewport.width * dpr;
-  canvas.height = viewport.height * dpr;
-  canvas.style.width = viewport.width + 'px';
-  canvas.style.height = viewport.height + 'px';
+  try {
 
-  await page.render({
-    canvasContext: ctx,
-    viewport,
-    transform: [dpr, 0, 0, dpr, 0, 0]
-  }).promise;
+    viewer.innerHTML = '';
 
-  document.getElementById('pages').textContent =
-    pageNumber + ' / ' + pdf.numPages;
+    const page = await pdf.getPage(pageNumber);
 
-  status.textContent = '';
+    const baseViewport = page.getViewport({ scale: 1 });
+
+    const availableWidth = Math.max(
+      200,
+      window.innerWidth - 24
+    );
+
+    const scale = Math.min(
+      availableWidth / baseViewport.width,
+      2.5
+    ) * zoom;
+
+    const viewport = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+
+    const pixelRatio = Math.min(
+      window.devicePixelRatio || 1,
+      2
+    );
+
+    canvas.width = Math.floor(viewport.width * pixelRatio);
+    canvas.height = Math.floor(viewport.height * pixelRatio);
+
+    canvas.style.width = viewport.width + 'px';
+    canvas.style.height = viewport.height + 'px';
+
+    viewer.appendChild(canvas);
+
+    await page.render({
+      canvasContext: context,
+      viewport: viewport,
+      transform: [
+        pixelRatio, 0, 0,
+        pixelRatio, 0, 0
+      ]
+    }).promise;
+
+    pages.textContent =
+      pageNumber + ' / ' + pdf.numPages;
+
+    prev.disabled = pageNumber <= 1;
+    next.disabled = pageNumber >= pdf.numPages;
+
+    zoomIn.disabled = false;
+    zoomOut.disabled = false;
+
+    status.textContent = '';
+
+  } catch (error) {
+
+    status.textContent =
+      'Rendering error: ' + error.message;
+
+  } finally {
+
+    rendering = false;
+
+  }
 }
 
-try {
-  pdf = await getDocument(url).promise;
-  await renderPage();
-} catch (error) {
-  status.textContent = 'Unable to load PDF: ' + error.message;
-}
+async function loadPDF() {
 
-document.getElementById('prev').onclick = async () => {
-  if (pageNumber > 1) {
-    pageNumber--;
-    await renderPage();
-  }
-};
+  try {
 
-document.getElementById('next').onclick = async () => {
-  if (pageNumber < pdf.numPages) {
-    pageNumber++;
-    await renderPage();
-  }
-};
+    status.textContent = 'Connecting to PDF...';
 
-document.getElementById('zoomIn').onclick = async () => {
-  zoom = Math.min(zoom + 0.2, 3);
-  await renderPage();
-};
-
-document.getElementById('zoomOut').onclick = async () => {
-  zoom = Math.max(zoom - 0.2, 0.6);
-  await renderPage();
-};
-</script>
-
-</body>
-</html>
+   
